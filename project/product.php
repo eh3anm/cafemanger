@@ -1,495 +1,180 @@
 <?php
-include ("db.php");
+declare(strict_types=1);
 
-// پیام‌ها
-$add_message = "";
-$edit_message = "";
-$delete_message = "";
-$status = "";
+require_once __DIR__ . '/db.php';
+require_once __DIR__ . '/includes/layout.php';
 
-// بررسی ارسال فرم برای افزودن محصول
-if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['action'])) {
-    if ($_POST['action'] == "add_product") {
-        $name = $_POST['name'];
-        $category = $_POST['category'];
-        $price = $_POST['price'];
-        $descrip = $_POST['descrip'];
+$message = '';
+$status = '';
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    if (!verify_csrf()) {
+        $message = 'توکن امنیتی فرم نامعتبر است.';
+        $status = 'error';
+    } else {
+        $action = (string) $_POST['action'];
         try {
-            $stmt = $conn->prepare("CALL add_product( ?, ?, ?, ?)");
-            $stmt->bind_param("ssis", $name, $category, $price, $descrip);
-            if ($stmt->execute()) {
-                $add_message = "اطلاعات محصول با موفقیت ذخیره شد.";
-                $status = "success";
-            } else {
-                throw new Exception("خطا در ذخیره اطلاعات: " . $conn->error);
-            }
-            $stmt->close();
-        } catch (Exception $e) {
-            $add_message = $e->getMessage();
-            $status = "error";
-        }
-    } elseif ($_POST['action'] == "edit_product") {
-        $id = $_POST['id'];
-        $name = $_POST['name'];
-        $category = $_POST['category'];
-        $price = $_POST['price'];
-        $descrip = $_POST['descrip'];
+            if ($action === 'add_product') {
+                $name = trim((string) ($_POST['name'] ?? ''));
+                $category = trim((string) ($_POST['category'] ?? ''));
+                $price = (float) ($_POST['price'] ?? 0);
+                $descrip = trim((string) ($_POST['descrip'] ?? ''));
 
-        try {
-            $stmt = $conn->prepare("CALL edit_product( ?, ?, ?, ?, ?)");
-            $stmt->bind_param("issis", $id, $name, $category, $price, $descrip);
-            if ($stmt->execute()) {
-                $edit_message = "اطلاعات محصول با موفقیت ویرایش شد.";
-                $status = "success";
-            } else {
-                throw new Exception("خطا در ویرایش اطلاعات: " . $conn->error);
-            }
-            $stmt->close();
-        } catch (Exception $e) {
-            $edit_message = $e->getMessage();
-            $status = "error";
-        }
-    } elseif ($_POST['action'] == "delete_product") {
-        $id = intval($_POST['id']);
+                $stmt = $conn->prepare('CALL add_product(?, ?, ?, ?)');
+                $stmt->bind_param('ssds', $name, $category, $price, $descrip);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'محصول با موفقیت اضافه شد.';
+                $status = 'success';
+            } elseif ($action === 'edit_product') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $name = trim((string) ($_POST['name'] ?? ''));
+                $category = trim((string) ($_POST['category'] ?? ''));
+                $price = (float) ($_POST['price'] ?? 0);
+                $descrip = trim((string) ($_POST['descrip'] ?? ''));
 
-        try {
-            $stmt = $conn->prepare("CALL delete_product(?)");
-            $stmt->bind_param("i", $id);
-            if ($stmt->execute()) {
-                $delete_message = "اطلاعات محصول با موفقیت حذف شد.";
-                $status = "success";
-            } else {
-                throw new Exception("خطا در حذف اطلاعات: " . $conn->error);
+                $stmt = $conn->prepare('CALL edit_product(?, ?, ?, ?, ?)');
+                $stmt->bind_param('issds', $id, $name, $category, $price, $descrip);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'محصول با موفقیت ویرایش شد.';
+                $status = 'success';
+            } elseif ($action === 'delete_product') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $stmt = $conn->prepare('CALL delete_product(?)');
+                $stmt->bind_param('i', $id);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'محصول با موفقیت حذف شد.';
+                $status = 'success';
             }
-            $stmt->close();
-        } catch (Exception $e) {
-            $delete_message = $e->getMessage();
-            $status = "error";
+        } catch (Throwable $ex) {
+            $message = 'خطا در عملیات: ' . $ex->getMessage();
+            $status = 'error';
         }
     }
 }
-// دریافت اطلاعات محصولها با استفاده از پروسیجر
-$products = [];
 
-try {
-    $sql = "CALL get_product()"; // فراخوانی پروسیجر
-    $result = $conn->query($sql);
-
-    if ($result->num_rows > 0) {
-        while ($row = $result->fetch_assoc()) {
-            $products[] = $row; // افزودن هر رکورد به آرایه
-        }
-    }
-} catch (Exception $e) {
-    echo "خطا در دریافت اطلاعات محصولها: " . $e->getMessage();
-}
+$products = fetch_proc($conn, 'CALL get_product()');
 $conn->close();
 
+render_page_start('مدیریت محصولات', 'product');
 ?>
-
-<!DOCTYPE html>
-<html lang="fa">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>مدیریت کافه</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0-alpha1/dist/css/bootstrap.min.css" rel="stylesheet"> 
-<style>
-
-* {
-    margin: 0;
-    padding: 0;
-    box-sizing: border-box;
-    font-family: 'Arial', sans-serif;
-    direction: rtl;
-}
-
-body {
-    background: linear-gradient(135deg, #74ebd5, #acb6e5);
-    display: flex;
-    justify-content: center; /* افقی وسط‌چین */
-    align-items: center; /* عمودی وسط‌چین */
-    min-height: 100vh;
-    margin: 0;
-}
-
-.sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 150px;
-    height: 100vh;
-    background: #2c3e50;
-    color: white;
-    padding: 20px;
-    transition: 0.3s;
-    box-shadow: 3px 0 15px rgba(0, 0, 0, 0.2);
-}
-
-.sidebar h3 {
-    text-align: center;
-    margin-bottom: 30px;
-}
-
-.sidebar ul {
-    list-style: none;
-}
-
-.sidebar ul li {
-    margin: 10px 0;
-}
-
-.sidebar ul li a:hover {
-    padding-left: 15px;
-    color: #f1c40f;
-    transition: 0.3s ease;
-}
-
-.sidebar ul li a i {
-    transition: transform 0.3s ease;
-    margin-left: 10px; /* فاصله بین آیکن و متن */
-    font-size: 1.2em; /* اندازه آیکن (اختیاری) */
-}
-
-.sidebar ul li a:hover i {
-    transform: rotate(15deg);
-}
-
-.sidebar ul li a {
-    color: white;
-    text-decoration: none;
-    display: flex;
-    align-items: center;
-    transition: 0.3s;
-}
-
-.sidebar ul li a:hover {
-    padding-left: 10px;
-    color: #1abc9c;
-}
-
-.sidebar ul li a i {
-    margin-right: 10px;
-}
-
-.container {
-    margin-left: 400px;
-    background-color: white;
-    border-radius: 12px;
-    padding: 20px;
-    background: linear-gradient(145deg, #6dd5ed, #2193b0);
-    box-shadow: 0 8px 15px rgba(0, 0, 0, 0.1);
-    max-width: 900px;
-    width: 100%;
-    animation: fadeIn 1.5s ease-in-out;
-}
-
-@keyframes fadeIn {
-    from {
-        opacity: 0;
-        transform: translateY(20px);
-    }
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-.container {
-    background: linear-gradient(145deg, #6dd5ed, #2193b0);
-    box-shadow: 0 10px 20px rgba(0, 0, 0, 0.2), 0 6px 6px rgba(0, 0, 0, 0.1);
-}
-
-.btn-primary {
-    background: #1abc9c;
-    border: none;
-}
-
-.btn-primary:hover {
-    background: #16a085;
-}
-.icon-btn {
-background: none;
-border: none;
-cursor: pointer;
-padding: 8px;
-border-radius: 50%;
-transition: all 0.3s ease;
-display: inline-flex;
-justify-content: center;
-align-items: center;
-}
-
-.icon-btn i {
-    font-size: 1.2em;
-    color: white;
-    transition: color 0.3s ease;
-}
-
-/* دکمه ویرایش */
-.edit-btn {
-    background-color: #1abc9c; /* سبز */
-}
-
-.edit-btn:hover {
-    background-color: #16a085;
-    transform: scale(1.1);
-}
-
-/* دکمه حذف */
-.delete-btn {
-    background-color: #e74c3c; /* قرمز */
-}
-
-.delete-btn:hover {
-    background-color: #c0392b;
-    transform: scale(1.1);
-}
-/* استایل‌های بهبود‌یافته برای پاپ‌آپ */
-.modal-overlay {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    background-color: rgba(0, 0, 0, 0.6);
-    z-index: 1000;
-    display: none;
-    opacity: 0;
-    transition: opacity 0.3s ease;
-}
-
-.modal-overlay.active {
-    display: block;
-    opacity: 1;
-}
-
-.modal {
-    position: fixed;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%) scale(0.8);
-    background: linear-gradient(135deg, #74ebd5, #acb6e5);
-    background-color:#6dd5ed;
-    padding: 20px;
-    border-radius: 15px;
-    box-shadow: 0px 10px 20px rgba(0, 0, 0, 0.3);
-    z-index: 1001;
-    display: none;
-    max-width: 400px;
-    width: 90%;
-    animation: popIn 0.4s ease forwards;
-}
-
-.modal.active {
-    display: block;
-}
-
-@keyframes popIn {
-    0% {
-        transform: translate(-50%, -50%) scale(0.8);
-        opacity: 0;
-    }
-    100% {
-        transform: translate(-50%, -50%) scale(1);
-        opacity: 1;
-    }
-}
-
-.modal h2 {
-    margin-bottom: 20px;
-    font-size: 20px;
-    color: #333;
-    text-align: center;
-}
-
-.modal form {
-    display: flex;
-    flex-direction: column;
-    gap: 15px;
-}
-
-.modal form input, 
-.modal form button {
-    padding: 10px;
-    border: 1px solid #ddd;
-    border-radius: 8px;
-    font-size: 14px;
-    outline: none;
-}
-
-.modal form button {
-    background-color: #1abc9c;
-    color: #fff;
-    border: none;
-    cursor: pointer;
-    transition: background-color 0.3s ease;
-}
-
-.modal form button:hover {
-    background-color: #16a085;
-}
-
-.modal form .cancel-btn {
-    background-color: #e74c3c;
-    color: white;
-}
-
-.modal form .cancel-btn:hover {
-    background-color: #c0392b;
-}
-
-</style>
-</head>
-<body>
-
-<div class="sidebar">
-    <h3>فرم‌ها</h3>
-    <ul>
-        <li><a href="person.php"><i class="fas fa-user"></i> شخص</a></li>
-        <li><a href="employe.php"><i class="fas fa-briefcase"></i> کارمند</a></li>
-        <li><a href="customer.php"><i class="fas fa-user-tie"></i> مشتری</a></li>
-        <li><a href="order.php"><i class="fas fa-shopping-cart"></i> سفارشات</a></li>
-        <li><a href="product.php"><i class="fas fa-window-maximize"></i> محصول</a></li>
-        <li><a href="main.html"><i class="fas fa-home"></i> خانه</a></li>
-    </ul>
+<div class="page-header">
+  <div>
+    <h1>مدیریت محصولات</h1>
+    <p>افزودن، ویرایش و قیمت‌گذاری آیتم‌های منوی کافه</p>
+  </div>
 </div>
 
+<?php render_flash($message, $status); ?>
 
-<div class="container mt-5">
-    <!-- نمایش پیام‌ها -->
-    <?php if (!empty($add_message)): ?>
-        <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-            <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-            <?php echo $add_message; ?>
-        </div>
-    <?php endif; ?>
-
-    <?php if (!empty($edit_message)): ?>
-        <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-            <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-            <?php echo $edit_message; ?>
-        </div>
-    <?php endif; ?>
-
-    <?php if (!empty($delete_message)): ?>
-        <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-            <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-            <?php echo $delete_message; ?>
-        </div>
-    <?php endif; ?>
-
-
-    <h2 class="text-center mb-4">اطلاعات محصول</h2>        
-    <!-- فرم اطلاعات محصول-->
-    <form method="POST" action="">
-        <input type="hidden" name="action" value="add_product">
-        <div class="mb-3">
-            <label for="name" class="form-label">اسم</label>
-            <input type="text" class="form-control" id="name" name="name" required>
-        </div>
-        <div class="row">
-            <div class="col-md-6 mb-3">
-                <label for="category" class="form-label">دسته بندی</label>
-                <input type="text" class="form-control" id="category" name="category" required>
-            </div>
-            <div class="col-md-6 mb-3">
-                <label for="price" class="form-label">قیمت</label>
-                <input type="Number" class="form-control" id="price" name="price" required>
-            </div>
-        </div>
-        <div class="row">
-            <div class="col-md-6 mb-3">
-                <label for="descrip" class="form-label">توضیحات</label>
-                <input type="text" class="form-control" id="descrip" name="descrip" required>
-            </div>
-        </div>
-
-        <button type="submit" class="btn btn-primary">ثبت</button>
-    </form>
-
-    <!-- جدول اطلاعات -->
-    <h3 class="mt-4">داده‌های محصول</h3>
-    <?php if (count($products) > 0): ?>
-        <table class="table table-bordered mt-4">
-            <thead class="table-dark">
-                <tr>
-                    <th>شناسه</th>
-                    <th>اسم</th>
-                    <th>دسته بندی</th>
-                    <th>قیمت</th>
-                    <th>توضیحات</th>
-                    <th>ویرایش</th>
-                    <th>حذف</th>
-                </tr>
-            </thead>
-            <tbody>
-                <?php foreach ($products as $product): ?>
-                    <tr>
-                        <td><?php echo $product['productID']; ?></td>
-                        <td><?php echo htmlspecialchars($product['name']); ?></td>
-                        <td><?php echo htmlspecialchars($product['category']); ?></td>
-                        <td><?php echo htmlspecialchars($product['price']); ?></td>
-                        <td><?php echo htmlspecialchars($product['descrip']); ?></td>
-                        <td>
-                            <button class="icon-btn edit-btn" onclick="openEditModal(<?php echo htmlspecialchars(json_encode($product)); ?>)">
-                                <i class="fas fa-edit"></i>
-                            </button>
-                        </td>
-                        <td>
-                            <form method="POST" action="">
-                                <input type="hidden" name="action" value="delete_product">
-                                <input type="hidden" name="id" value="<?php echo htmlspecialchars(string: $product['productID']); ?>">
-                                <button class="icon-btn delete-btn" onclick="return confirm('آیا مطمئن هستید؟')">
-                                    <i class="fas fa-trash-alt"></i>
-                                </button>
-                            </form>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table>
-    <?php else: ?>
-        <div class="alert alert-danger">هیچ داده‌ای موجود نیست.</div>
-    <?php endif; ?>
+<div class="card-panel">
+  <div class="card-panel-header"><h2>افزودن محصول جدید</h2></div>
+  <form method="POST" action="">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="action" value="add_product">
+    <div class="row g-3">
+      <div class="col-md-4">
+        <label for="name" class="form-label">نام محصول</label>
+        <input type="text" class="form-control" id="name" name="name" placeholder="مثلاً لته کارامل" required>
+      </div>
+      <div class="col-md-4">
+        <label for="category" class="form-label">دسته‌بندی</label>
+        <input type="text" class="form-control" id="category" name="category" placeholder="قهوه گرم / نوشیدنی سرد / کیک" required>
+      </div>
+      <div class="col-md-4">
+        <label for="price" class="form-label">قیمت (تومان)</label>
+        <input type="number" min="0" class="form-control" id="price" name="price" required>
+      </div>
+      <div class="col-12">
+        <label for="descrip" class="form-label">توضیحات</label>
+        <input type="text" class="form-control" id="descrip" name="descrip" placeholder="شرح کوتاه ترکیبات محصول" required>
+      </div>
+    </div>
+    <button type="submit" class="btn btn-primary mt-3"><i class="fa-solid fa-plus me-1"></i> ثبت محصول</button>
+  </form>
 </div>
 
-<!-- پاپ‌آپ ویرایش -->
+<div class="card-panel">
+  <div class="card-panel-header">
+    <h2>فهرست محصولات (<?php echo count($products); ?>)</h2>
+    <input id="prodSearch" class="form-control form-control-sm" style="max-width:260px" placeholder="جستجو در محصولات..." oninput="filterTable('prodSearch','prodTable')">
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0" id="prodTable">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>نام محصول</th>
+          <th>دسته‌بندی</th>
+          <th>قیمت</th>
+          <th>توضیحات</th>
+          <th class="text-center">عملیات</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php if (count($products) > 0): ?>
+        <?php foreach ($products as $prod): ?>
+          <tr>
+            <td><?php echo e($prod['productID']); ?></td>
+            <td class="fw-semibold"><?php echo e($prod['name']); ?></td>
+            <td><span class="badge text-bg-light border"><?php echo e($prod['category']); ?></span></td>
+            <td class="fw-bold"><?php echo number_format((float) $prod['price']); ?> تومان</td>
+            <td class="text-muted"><?php echo e($prod['descrip']); ?></td>
+            <td class="text-center text-nowrap">
+              <button type="button" class="icon-btn edit-btn me-1" data-record="<?php echo e(json_encode($prod, JSON_UNESCAPED_UNICODE)); ?>" onclick="openEditModal(JSON.parse(this.dataset.record))">
+                <i class="fa-solid fa-pen"></i>
+              </button>
+              <form method="POST" action="" class="d-inline">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="delete_product">
+                <input type="hidden" name="id" value="<?php echo e($prod['productID']); ?>">
+                <button type="submit" class="icon-btn delete-btn" onclick="return confirm('آیا از حذف این محصول مطمئن هستید؟')">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </form>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+      <?php else: ?>
+        <tr><td colspan="6" class="text-center text-muted py-4">هیچ محصولی ثبت نشده است.</td></tr>
+      <?php endif; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+
 <div class="modal-overlay" id="modal-overlay" onclick="closeEditModal()"></div>
-<div class="modal" id="edit-modal">
-    <h2>ویرایش اطلاعات</h2>
-    <form method="POST" action="">
-        <input type="hidden" name="action" value="edit_product">
-        <input type="hidden" name="id" id="edit-id">
-
-        <input type="text" id="edit-name" name="name" placeholder="نام" required>
-        <input type="text" id="edit-category" name="category" placeholder="دسته بندی" required>
-        <input type="Number" id="edit-price" name="price" placeholder="قیمت" required>
-        <input type="text" id="edit-descrip" name="descrip" placeholder="توضیحات" required>
-
-        <button type="submit">ذخیره تغییرات</button>
-        <button type="button" class="cancel-btn" onclick="closeEditModal()">لغو</button>
-    </form>
+<div class="custom-modal" id="edit-modal">
+  <h5 class="fw-bold mb-3">ویرایش محصول</h5>
+  <form method="POST" action="">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="action" value="edit_product">
+    <input type="hidden" name="id" id="edit-id">
+    <div class="mb-2"><label class="form-label">نام محصول</label><input type="text" class="form-control" id="edit-name" name="name" required></div>
+    <div class="mb-2"><label class="form-label">دسته‌بندی</label><input type="text" class="form-control" id="edit-category" name="category" required></div>
+    <div class="mb-2"><label class="form-label">قیمت (تومان)</label><input type="number" min="0" class="form-control" id="edit-price" name="price" required></div>
+    <div class="mb-3"><label class="form-label">توضیحات</label><input type="text" class="form-control" id="edit-descrip" name="descrip" required></div>
+    <div class="d-flex gap-2 justify-content-end">
+      <button type="button" class="btn btn-light" onclick="closeEditModal()">لغو</button>
+      <button type="submit" class="btn btn-primary">ذخیره تغییرات</button>
+    </div>
+  </form>
 </div>
 
 <script>
-    function openEditModal(product) {
-            document.getElementById('edit-id').value = product.productID;
-            document.getElementById('edit-name').value = product.name;
-            document.getElementById('edit-category').value = product.category;
-            document.getElementById('edit-price').value = product.price;
-            document.getElementById('edit-descrip').value = product.descrip;
-
-
-            document.getElementById('edit-modal').classList.add('active');
-            document.getElementById('modal-overlay').classList.add('active');
-        }
-        function closeEditModal() {
-            document.getElementById('edit-modal').classList.remove('active');
-            document.getElementById('modal-overlay').classList.remove('active');
-        }
+function openEditModal(product) {
+  document.getElementById('edit-id').value = product.productID ?? '';
+  document.getElementById('edit-name').value = product.name || '';
+  document.getElementById('edit-category').value = product.category || '';
+  document.getElementById('edit-price').value = product.price ?? 0;
+  document.getElementById('edit-descrip').value = product.descrip || '';
+  document.getElementById('edit-modal').classList.add('active');
+  document.getElementById('modal-overlay').classList.add('active');
+}
 </script>
-</body>
-</html>
+<?php render_page_end(); ?>
